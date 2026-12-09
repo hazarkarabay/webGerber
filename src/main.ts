@@ -14,6 +14,7 @@ import { showAssign, type Assigned } from './ui/assign'
 import { galleryFiles, showGallery, type GalleryItem } from './ui/gallery'
 import { identifyLayer } from './load/identify'
 import { buildPanel, type Change } from './ui/panel'
+import { parseShareHash, shareHash } from './share'
 import type { Box, Look, ParsedLayer, Pt } from './types'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -50,10 +51,18 @@ const painted = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)
 const describe = (names: string[]) => names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0] ?? ''
 
 let exportBase = 'webgerber'
+// the zip URL the board came from; only such boards can be shared
+let shareSrc: string | null = null
+
+function updateHash() {
+  history.replaceState(null, '', shareSrc ? shareHash(shareSrc, look) : location.pathname + location.search)
+}
 
 async function load(files: File[], names = files.map(f => f.name)) {
   const source = describe(names)
   if (!files.length) return
+  shareSrc = null
+  updateHash()
   const { files: read, skipped } = await readInputs(files)
   loadErrors = read.length ? [] : ['No readable files found.']
   runErrors = []
@@ -68,21 +77,42 @@ async function load(files: File[], names = files.map(f => f.name)) {
   viewer.onViewSettled(updateDetail)
 }
 
-// curated sets are identified correctly, so they skip the assignment step
-async function openGallery(item: GalleryItem) {
+// curated and shared sets skip the assignment step
+async function openIdentified(name: string, base: string, getFiles: () => Promise<File[]>, src: string | null = null, shared?: Look) {
   busyEl.hidden = false
   try {
-    const { files } = await readInputs(await galleryFiles(item))
-    exportBase = exportName([item.slug])
-    await view(files.flatMap(file => { const id = identifyLayer(file); return id ? [{ file, id }] : [] }))
+    const { files } = await readInputs(await getFiles())
+    exportBase = exportName([base])
+    shareSrc = src
+    if (shared) look = shared
+    await view(files.flatMap(file => { const id = identifyLayer(file); return id ? [{ file, id }] : [] }), shared?.enabled)
+    updateHash()
   } catch (e) {
     busyEl.hidden = !busy
-    loadErrors = [`Could not open ${item.name}: ${message(e)}`]
+    loadErrors = [`Could not open ${name}: ${message(e)}`]
     showErrors()
   }
 }
 
-async function view(assigned: Assigned[]) {
+const openGallery = (item: GalleryItem) => openIdentified(item.name, item.slug, () => galleryFiles(item))
+
+function openShared() {
+  const parsed = parseShareHash(location.hash)
+  if (!parsed) return
+  const name = decodeURIComponent(parsed.src.slice(parsed.src.lastIndexOf('/') + 1).split(/[?#]/)[0]) || 'board.zip'
+  openIdentified(parsed.src, name, async () => {
+    const res = await fetch(parsed.src)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return [new File([await res.blob()], name)]
+  }, parsed.src, parsed.look)
+}
+
+async function share() {
+  updateHash()
+  await navigator.clipboard.writeText(location.href)
+}
+
+async function view(assigned: Assigned[], enabled: Look['enabled'] = {}) {
   busyEl.hidden = false
   await painted()
   const { layers: parsed, errors } = await parseAll(assigned)
@@ -96,20 +126,21 @@ async function view(assigned: Assigned[]) {
   }
 
   layers = fixDrillScale(parsed)
-  look = { ...look, enabled: {} }
+  look = { ...look, enabled }
   start.hidden = true
   viewing.hidden = false
   panelToggle.hidden = false
   viewer ??= createViewer($('view'))
   viewer.onViewSettled(updateDetail)
   viewer.setBackground(look.background)
-  infoEl = buildPanel($('panel'), layers, look, changed, exportAs)
+  infoEl = buildPanel($('panel'), layers, look, changed, exportAs, shareSrc ? share : null)
   board = null
   geometryDirty = true
   refresh()
 }
 
 function changed(c: Change) {
+  updateHash()
   if (c === 'background') viewer!.setBackground(look.background)
   else if (c === 'color') {
     setBoardColors(boardUniforms, look)
@@ -312,3 +343,10 @@ window.addEventListener('drop', e => {
   else load(files)
 })
 showGallery($('gallery'), openGallery)
+window.addEventListener('hashchange', openShared)
+$('url-form').addEventListener('submit', e => {
+  e.preventDefault()
+  history.replaceState(null, '', shareHash(($('url-input') as HTMLInputElement).value.trim(), defaultLook()))
+  openShared()
+})
+openShared()

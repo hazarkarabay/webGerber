@@ -26,6 +26,13 @@
         <div id="assign" class="assign"></div>
         <div id="gallery-section" class="gallery-section">
           <hr />
+          <h2>Or open ZIP from a public URL - also enables creation of a shareable viewer link</h2>
+          <form id="url-form" class="url-form" data-testid="url-form">
+            <input id="url-input" type="url" required placeholder="https://example.com/board.zip" aria-label="Zip URL" data-testid="url-input" />
+            <button type="submit">Open</button>
+          </form>
+          <p class="note url-note">The server must allow cross-origin requests (send <code>Access-Control-Allow-Origin: *</code>).</p>
+          <hr />
           <h2>Or open one of these randomly chosen open-source boards</h2>
           <div id="gallery" class="gallery" data-testid="gallery"></div>
         </div>

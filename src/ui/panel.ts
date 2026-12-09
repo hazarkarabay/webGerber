@@ -84,7 +84,7 @@ const bgPreview = (id: string) => {
 
 export function buildPanel(
   root: HTMLElement, layers: ParsedLayer[], look: Look,
-  changed: (c: Change) => void, exportAs: (kind: 'jpg' | 'png') => void,
+  changed: (c: Change) => void, exportAs: (kind: 'jpg' | 'png') => void, share: (() => Promise<void>) | null,
 ): HTMLElement {
   root.replaceChildren()
 
@@ -144,5 +144,12 @@ export function buildPanel(
     section('Info', info),
     section('Export', jpg, png),
   )
+  if (share) {
+    const btn = el('button', { type: 'button', textContent: 'Copy share link' }, 'share-link')
+    btn.addEventListener('click', () => share().then(
+      () => { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy share link' }, 1500) },
+      () => { btn.textContent = 'Copy failed, use the address bar' }))
+    root.append(section('Share', btn))
+  }
   return info
 }
